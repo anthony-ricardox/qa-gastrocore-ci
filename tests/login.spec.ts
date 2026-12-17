@@ -9,7 +9,7 @@ test.describe('Login', () => {
     // Dados inventados de propósito: não são credenciais de ninguém.
     await login.entrarComEmail('qa.ci.inexistente@exemplo.com', 'senha-invalida');
 
-    await expect(page.getByText('Mensagem que não existe')).toBeVisible();
+    await expect(page.getByText('Usuário não encontrado. Verifique o e-mail ou crie uma nova conta.')).toBeVisible();
     await expect(login.botaoEntrar).toBeVisible();
     await expect(login.menu).toBeHidden();
   });
