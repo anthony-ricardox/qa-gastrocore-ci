@@ -1,0 +1,14 @@
+# Dependências (o CI instala com npm ci)
+node_modules/
+
+# Saídas do Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/all-blob-reports/
+/playwright/.cache/
+resultado.json
+
+# Variáveis locais: nunca versionar
+.env
+.env.*

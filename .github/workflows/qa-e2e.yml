@@ -1,0 +1,110 @@
+name: QA E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: 'Navegador dos testes'
+        type: choice
+        options: [todos, chromium, firefox, webkit]
+        default: todos
+  schedule:
+    # Todo dia às 06:00 UTC (03:00 em Brasília). O cron do GitHub usa sempre UTC.
+    - cron: '0 6 * * *'
+
+# Um push novo na mesma branch cancela a execução que ainda estava rodando.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: E2E (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Se um navegador falhar, os outros continuam até o fim.
+      fail-fast: false
+      matrix:
+        # No "Run workflow" dá para escolher um navegador; nos outros gatilhos rodam os três.
+        browser: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.browser != 'todos' && format('["{0}"]', inputs.browser) || '["chromium","firefox","webkit"]') }}
+    env:
+      # Opcional: variável do repositório (Settings > Secrets and variables > Actions > Variables).
+      # Vazia, a config usa https://lab.gastrocore.cesic.com.br.
+      BASE_URL: ${{ vars.BASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar o navegador ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Rodar os testes E2E
+        run: npx playwright test --project=${{ matrix.browser }}
+        env:
+          # Nome único por navegador, para os três relatórios não se sobrescreverem ao juntar.
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.browser }}.zip
+
+      - name: Guardar o resultado deste navegador
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blob-report-${{ matrix.browser }}
+          path: blob-report/
+          retention-days: 1
+
+  relatorio:
+    name: Relatório HTML e resumo
+    # Roda mesmo se algum teste falhou (é justamente quando o relatório mais importa).
+    if: ${{ !cancelled() }}
+    needs: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Baixar os resultados dos navegadores
+        uses: actions/download-artifact@v8
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - name: Juntar num relatório HTML único
+        run: npx playwright merge-reports --reporter html,json ./all-blob-reports
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: resultado.json
+
+      - name: Publicar o relatório HTML
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+      - name: Resumo na página da execução
+        if: always()
+        run: node scripts/resumo-dos-testes.mjs resultado.json
